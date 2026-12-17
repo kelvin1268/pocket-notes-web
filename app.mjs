@@ -485,17 +485,18 @@ async function verifyDrive(){
 function connectBox(){
  const web=protectedDomain&&isClient(clientId());
  const folder=desktopAvailable();
- box('Connect Google Drive',`<p>Merge this browser’s notes, photos, archive and trash with the same notebook on your other devices. Your local copy stays here.</p>
- ${web?'<p>Choose your personal Google account. Only Pocket Notes app data will be accessible. Reconnect after reloading or when Google access expires.</p>'+btn('google',icon('Cloud')+'Continue with Google','class="filled drive-start" disabled'):''}
- ${folder&&(!web||!WEB_CLIENT)?'<p>In Google Drive for desktop, choose the private <b>Pocket Notes</b> folder. The browser will read and write notebook files there. Keep the folder private.</p>'+btn('folderdrive',icon('Folder')+'Choose Drive folder','class="filled drive-start"'):''}
- ${!web&&!folder?'<p>Use your file picker to open a sync file from Drive. Save your changes back to your private Pocket Notes folder. This transfer is manual.</p>'+btn('import',icon('Upload')+'Open Drive file'):''}
- ${!WEB_CLIENT&&protectedDomain?'<details><summary>Web sync setup</summary><p>Connect directly after configuring Google Cloud for this website.</p>'+btn('client',icon('Settings')+'Web client settings')+'</details>':''}
- ${!web?'<div class="options manual">'+btn('portable',icon('Download')+'Save a sync file')+(folder?btn('import',icon('Upload')+'Open a sync file'):'')+'</div>':''}
- <p id="connect-message" role="status"></p>`);
+ const alternate=(folder?'<p>For Drive for desktop, choose the original Pocket Notes folder in My Drive. It is separate from direct web sync.</p>'+btn('folderdrive',icon('Folder')+'Choose Drive folder'):'')+
+  '<p>For manual transfers, save a sync file to Drive, then open it on another device.</p>'+
+  btn('portable',icon('Download')+'Save a sync file')+btn('import',icon('Upload')+'Open a sync file');
+ box('Connect Google Drive',`
+ ${web?'<p>Use your personal Google account to sync notes and photos across devices. Pocket Notes can only access its own private app data in Drive.</p><p>This merges your local notes, archive and trash. A copy stays in this browser.</p>'+btn('google',icon('Cloud')+'Continue with Google','class="filled drive-start" disabled'):''}
+ <p id="connect-message" role="status"></p>
+ ${web?'<details><summary>Other ways to sync</summary><div class="options manual">'+alternate+'</div></details>':'<div class="options manual">'+alternate+'</div>'}
+ ${!WEB_CLIENT&&protectedDomain?'<details><summary>Web sync setup</summary>'+btn('client',icon('Settings')+'Web client settings')+'</details>':''}`);
  if(web){
   const google=$('dialog [data-act="google"]'),message=$('#connect-message');
   message.textContent='Loading Google sign-in…';
-  loadIdentity().then(()=>{google.disabled=false;message.textContent=''}).catch(e=>{message.textContent=e.message});
+  loadIdentity().then(()=>{google.disabled=false;message.textContent='Reconnect after reloading or when Google access expires.'}).catch(e=>{message.textContent=e.message});
  }
 }
 async function manualMerge(items){

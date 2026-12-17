@@ -142,6 +142,7 @@ test('Google client uses isolated app storage, handles pagination, and never for
  const send=async(url,params)=>{
   const u=new URL(url);calls.push([u,params]);
   assert.equal(u.origin,'https://www.googleapis.com');assert.equal(params.headers.Authorization,'Bearer mock');
+  if(u.searchParams.get('alt')==='media')return new Response('{}');
   if(u.pathname.endsWith('/about'))return Response.json({user:{emailAddress:'Test@example.com'}});
   if(params.method==='PUT')return Response.json({id:'record',version:'8',name:'test'});
   if(params.method==='POST'||params.method==='PATCH')return new Response('',{headers:{Location:malicious?'https://example.test/unexpected':'https://www.googleapis.com/upload/drive/v3/files?upload_id=test'}});
@@ -181,4 +182,31 @@ test('backup strips synchronization identifiers, saved revisions and tombstones'
  const [item]=await a.rows();
  const data=backupData([item,{kind:'deleted',id:uid()}]);
  assert.equal(data.items.length,1);assert.ok(!data.items[0].author&&!data.items[0].clock&&!data.items[0].rev);
+});
+
+test('web sync verifies the stored bytes before reporting the first write',async()=>{
+ const io=webDrive('mock',3600,async (url,params)=>{
+  if(params.method==='POST')return new Response('',{headers:{Location:'https://www.googleapis.com/upload/drive/v3/files?upload_id=test'}});
+  if(params.method==='PUT')return Response.json({id:'record',version:'8',name:'test'});
+  return new Response('different content');
+ });
+ await assert.rejects(io.write('test','{}'),/could not be verified/);
+});
+test('Google client requests only the private app-data scope and rejects other origins',async()=>{
+ const {WEB_CLIENT,authorize,isClient}=await import('./drive.mjs');
+ assert.ok(isClient(WEB_CLIENT));
+ const oldLocation=globalThis.location,oldWindow=globalThis.window;
+ try{
+  globalThis.location={origin:'https://example.test'};
+  assert.throws(()=>authorize(WEB_CLIENT),/notebook website/);
+  globalThis.location={origin:'https://blog.kelvinw.app'};
+  let seen;
+  globalThis.window={google:{accounts:{oauth2:{
+   initTokenClient(opts){seen=opts;return {requestAccessToken(){opts.error_callback()}}}
+  }}}};
+  await assert.rejects(authorize(WEB_CLIENT),Reconnect);
+  assert.equal(seen.scope,'https://www.googleapis.com/auth/drive.appdata');
+  assert.equal(seen.include_granted_scopes,false);
+  assert.equal(seen.client_id,WEB_CLIENT);
+ }finally{globalThis.location=oldLocation;globalThis.window=oldWindow}
 });

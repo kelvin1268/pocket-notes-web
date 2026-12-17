@@ -2,7 +2,8 @@ import {isSyncName} from './sync.mjs';
 
 const API='https://www.googleapis.com';
 const SCOPE='https://www.googleapis.com/auth/drive.appdata';
-export const WEB_CLIENT=''; // The public web client ID can also be supplied under Storage & backup.
+// A public OAuth web client restricted to the notebook's HTTPS origin.
+export const WEB_CLIENT='192579746753-n4fcfpgqq74omolnni18hsvlt89urpm8.apps.googleusercontent.com';
 export const isClient=id=>/^[0-9]{5,32}-[a-z0-9_-]{8,100}\.apps\.googleusercontent\.com$/i.test(id);
 export class Reconnect extends Error{}
 let script;
@@ -43,6 +44,7 @@ export function authorize(client){
 export function webDrive(token,seconds,send=fetch){
  const expires=Date.now()+1000*(seconds||3600)-15000;
  const controller=new AbortController();
+ let checkedUpload=false;
  async function request(url,params={}){
   const u=new URL(url,API);
   if(u.origin!==API||!/^\/(upload\/)?drive\/v3\//.test(u.pathname))throw Error('Unexpected Google Drive address.');
@@ -85,6 +87,12 @@ export function webDrive(token,seconds,send=fetch){
    if(!loc)throw Error('Google Drive did not start the upload.');
    const saved=await (await request(loc,{method:'PUT',body})).json();
    if(!saved.id||!saved.version||saved.name!==name)throw Error('Google Drive did not confirm the save.');
+   // Confirm the first upload through the read path before showing success.
+   if(!checkedUpload){
+    const readback=await request('/drive/v3/files/'+encodeURIComponent(saved.id)+'?alt=media');
+    if(await readback.text()!==json)throw Error('The saved Drive copy could not be verified. Your local notebook is safe.');
+    checkedUpload=true;
+   }
    return saved;
   }
  };
