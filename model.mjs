@@ -11,8 +11,9 @@ export function readable(node){
 }
 export const note=(folder='',title='',body=content(para('')))=>({id:uid(),kind:'note',title,folder,body,created:Date.now(),updated:Date.now(),tags:[],star:false,pin:false,trash:false,example:false});
 export const folder=(title,color)=>({id:uid(),kind:'folder',title,color});
+export const starterFolders=['Personal','Work','Ideas','Travel'].map((title,i)=>({title,color:tones[i],id:'starter-'+i}));
 export function sample(){
- const folders=['Personal','Work','Ideas','Travel'].map((t,i)=>folder(t,tones[i]));
+ const folders=starterFolders.map(f=>({...f,kind:'folder'}));
  const items=[];
  function add(title,f,tags,hours,body,pin=false,star=false){
     const row=note(folders[f].id,title,body),date=Date.now()-hours*3600000;
@@ -33,9 +34,9 @@ export function sample(){
  add('Draft a better brief',1,['planning'],138,content(para('One page covering the reader, the decision and the evidence. Leave room for questions.')));
  return [...folders,...items];
 }
-const validImage=src=>src==='lake.webp'||/^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(src||'');
+const validImage=src=>src==='lake.webp'||typeof src==='string'&&src.length<14_000_000&&/^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(src||'');
 export {validImage};
-function clean(node,depth=0){
+export function clean(node,depth=0){
  if(!node||typeof node!=='object'||depth>50)throw Error('This backup contains an invalid document.');
  const type=node.type;
  if(!['doc','text','paragraph','heading','blockquote','bulletList','orderedList','listItem','taskList','taskItem','horizontalRule','codeBlock','hardBreak','image'].includes(type))throw Error('Unsupported document format.');
@@ -48,6 +49,8 @@ function clean(node,depth=0){
    if(!validImage(node.attrs?.src))return para('[Image unavailable in this backup]');
    out.attrs={src:node.attrs.src,alt:String(node.attrs.alt||'')};
  }
+ if(type==='orderedList')out.attrs={start:Number.isSafeInteger(node.attrs?.start)?node.attrs.start:1};
+ if(type==='codeBlock')out.attrs={language:typeof node.attrs?.language==='string'?node.attrs.language.slice(0,40):null};
  if(type==='taskItem')out.attrs={checked:!!node.attrs?.checked};
  if(type==='heading')out.attrs={level:[1,2,3].includes(node.attrs?.level)?node.attrs.level:2};
  if(node.marks)out.marks=node.marks.flatMap(m=>{
@@ -58,12 +61,16 @@ function clean(node,depth=0){
  if(node.content)out.content=node.content.map(n=>clean(n,depth+1));
  return out;
 }
-export function imported(raw){
+export function imported(raw,existing=[]){
  if(!raw||!Array.isArray(raw.items)||!['pocket-notes-1',1].includes(raw.format))throw Error('Choose a Pocket Notes JSON backup.');
  const folders=new Map(),output=[];
+ const key=f=>JSON.stringify([f.title.trim().toLowerCase(),f.color.toLowerCase()]);
+ const available=new Map(existing.filter(f=>f.kind==='folder').map(f=>[key(f),f.id]));
  for(const f of raw.items.filter(i=>i.kind==='folder')){
    const copy=folder(String(f.title).slice(0,60),/^#[a-f0-9]{6}$/i.test(f.color)?f.color:tones[0]);
-   folders.set(f.id,copy.id);output.push(copy);
+   const k=key(copy);
+   if(!available.has(k)){available.set(k,copy.id);output.push(copy)}
+   folders.set(f.id,available.get(k));
  }
  const rows=raw.items.filter(i=>i.kind==='note');
  if(!rows.length)throw Error('The backup has no notes.');

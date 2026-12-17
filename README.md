@@ -1,21 +1,27 @@
 # Pocket Notes
 
-A standalone notebook for GitHub Pages. Choose **New note** and start typing. Skip the title to use your first line in the list. Notes save as you type.
+Select **New note** and type. Titles are optional. The first line appears in the list. Use **All notes** for favorites, folders, tags, archive, trash and examples. Use **Aa** for formatting or **…** for note actions.
 
-- Use **All notes** for favorites, folders, tags, archive, trash and examples.
-- Choose **Aa** for more formatting or **…** for note actions.
-- Press **Alt + N** for a new note. Press **/** outside the editor to search.
+## Saving and syncing
 
-## Storage and backup
+Edits save first in the browser's IndexedDB. Each site address, browser profile and verified email has its own local notebook. On the custom domain, Cloudflare Access checks the login. GitHub serves the application files. Notes are never committed to this repository.
 
-This site stores notes and pictures in IndexedDB. Each device, browser profile, website address and verified email has its own notebook. GitHub serves the application files. The editor never uploads note content or syncs it to a server. On the custom domain, Cloudflare Access verifies the visitor and the app reads the verified identity to select the local database. Running the application elsewhere uses a separate local notebook.
+Use **Storage & backup → Connect Google Drive** to connect a notebook. Both allowed email logins can merge their separate local notes by connecting to the same storage. Check that you can store the notes in your personal Drive before connecting. The connection includes folders, archive, trash and images. Examples are excluded until edited.
 
-There is no fixed number of notes. Image uploads are limited to 10 MB per image. **Storage & backup** shows estimated usage and quota for the whole site when the browser provides them. Actual available space varies. Large notebooks with many pictures can slow the editor.
+- **Drive for desktop** works in browsers that offer a writable directory picker. Choose the private Pocket Notes directory in My Drive, containing `PocketNotes.json`. The app verifies the marker before writing. Keep it in place. A folder save confirms a local write. Check the Drive desktop client to verify upload. If permissions expire, choose the directory again.
+- **Manual transfer** works with a file picker. Save a sync file to Drive, then open it on another device. A sync file merges changes, including deletions, using the original note IDs. Keep the original file name when saving to the desktop sync folder.
+- **Direct web sync** needs Google OAuth setup. It uses Drive's private application data area, separate from the desktop folder. Connect each browser to the same account and project. A browser keeps the access token in memory only. Reconnect after reloading or when Google authorization expires. Disconnect stops this app's sync. It does not erase any local or Drive files.
 
-Use a trusted device and a regular browser profile. Clearing site data, private browsing and automatic browser cleanup can erase local notes. Anyone with access to local browser data may be able to read it.
+Sync is delayed briefly while you type. Leave the tab open until the save finishes. Each browser notebook maintains its own snapshot. The application checks for remote changes while open and uses version vectors to preserve conflicting note edits in recovered copies. Large photo collections increase transfer size. A deleted note can remain in older snapshots, revision history and backups.
 
-Use **Storage & backup → Download backup** regularly and before switching devices or clearing site data. Keep the unencrypted JSON file private. The backup includes your folders, notes, pictures, archive and trash. Untouched examples are omitted. **Import backup** adds copies without replacing existing notes.
+## Backups
 
-## Build
+**Download backup** produces a portable JSON backup. **Import backup** adds copies and reuses matching folders. Files and local storage are unencrypted at the application level. Keep them private. Site-data cleanup, private browsing and automatic browser eviction can erase local data. Export a backup before clearing site data or changing devices. The upload limit for new photos is 10 MB per image.
 
-Use Node.js 22 or later. Run `npm ci`, `npm test` and `npm run build`. Publish the resulting `index.html` at the root of the Pages branch. The build embeds its illustration, fonts, libraries and dependency notices. Keep credentials, backups and private notes out of this repository.
+## Direct web configuration
+
+Use a dedicated Google Cloud project, enable the Google Drive API, and set up Google Auth Platform with the notebook owner as a test user. Add only `https://www.googleapis.com/auth/drive.appdata` for Drive access. Register a Web application with `https://blog.kelvinw.app` as the authorized JavaScript origin. Enter the public client ID under **Web sync setup** on the custom domain or set `WEB_CLIENT` in `drive.mjs` before building. Never publish a client secret or access token. The notebook verifies the Drive owner before exchanging any notes.
+
+## Build and tests
+
+Use Node.js 22 or later. Run `npm ci`, `npm test` and `npm run build`. Deploy `index.html` at the root of the Pages branch. The build embeds its illustration, fonts, editor and dependency notices. The optional Google authorization flow loads Google Identity Services when connecting. Tests simulate independent browser databases and Drive responses. They do not authorize a live Google account.

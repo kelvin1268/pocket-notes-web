@@ -1,18 +1,20 @@
-import {Editor} from '@tiptap/core';
+import {Editor,getSchema} from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import {TaskList,TaskItem} from '@tiptap/extension-list';
 import Image from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
 import Highlight from '@tiptap/extension-highlight';
-import {createElement,Plus,Menu,FileText,ChevronRight,ChevronLeft,ChevronDown,Search,Settings,Star,Pin,PinOff,Folder,FolderPlus,Trash2,ArrowDownWideNarrow,HardDrive,SquarePen,Maximize2,Minimize2,Ellipsis,Check,CheckCheck,Calendar,Tags,X,Undo2,Redo2,Bold,Italic,Underline,Strikethrough,Highlighter,List,ListOrdered,ListChecks,Quote,Code2,Link2,Image as Picture,Download,Upload,Copy,RotateCcw,Sun,Moon,NotebookPen,FolderInput,PenLine,Archive,ArchiveRestore,TriangleAlert,Hash} from 'lucide';
-import {readAll,openDisk,commit} from './disk.mjs';
+import {createElement,Plus,Menu,FileText,ChevronRight,ChevronLeft,ChevronDown,Search,Settings,Star,Pin,PinOff,Folder,FolderPlus,Trash2,ArrowDownWideNarrow,HardDrive,SquarePen,Maximize2,Minimize2,Ellipsis,Check,CheckCheck,Calendar,Tags,X,Undo2,Redo2,Bold,Italic,Underline,Strikethrough,Highlighter,List,ListOrdered,ListChecks,Quote,Code2,Link2,Image as Picture,Download,Upload,Copy,RotateCcw,Sun,Moon,NotebookPen,FolderInput,PenLine,Archive,ArchiveRestore,TriangleAlert,Hash,Cloud,RefreshCw,CloudOff} from 'lucide';
+import {exchange,FORMAT,validateSnapshot,filename} from './sync.mjs';
+import {WEB_CLIENT,loadIdentity,authorize,desktopDrive,verifyFolder,isClient,Reconnect} from './drive.mjs';
+import {readAll,openDisk,commit,mergeDisk,driveFolder} from './disk.mjs';
 import {tones,note,readable,folder,uid,imported,validImage} from './model.mjs';
-const icons={Plus,Menu,FileText,ChevronRight,ChevronLeft,ChevronDown,Search,Settings,Star,Pin,PinOff,Folder,FolderPlus,Trash2,ArrowDownWideNarrow,HardDrive,SquarePen,Maximize2,Minimize2,Ellipsis,Check,CheckCheck,Calendar,Tags,X,Undo2,Redo2,Bold,Italic,Underline,Strikethrough,Highlighter,List,ListOrdered,ListChecks,Quote,Code2,Link2,Picture,Download,Upload,Copy,RotateCcw,Sun,Moon,NotebookPen,FolderInput,PenLine,Archive,ArchiveRestore,TriangleAlert,Hash};
+const icons={Plus,Menu,FileText,ChevronRight,ChevronLeft,ChevronDown,Search,Settings,Star,Pin,PinOff,Folder,FolderPlus,Trash2,ArrowDownWideNarrow,HardDrive,SquarePen,Maximize2,Minimize2,Ellipsis,Check,CheckCheck,Calendar,Tags,X,Undo2,Redo2,Bold,Italic,Underline,Strikethrough,Highlighter,List,ListOrdered,ListChecks,Quote,Code2,Link2,Picture,Download,Upload,Copy,RotateCcw,Sun,Moon,NotebookPen,FolderInput,PenLine,Archive,ArchiveRestore,TriangleAlert,Hash,Cloud,RefreshCw,CloudOff};
 const $=q=>document.querySelector(q);
 const icon=(name,size=18)=>createElement(icons[name],{width:size,height:size,'stroke-width':1.8,'aria-hidden':'true'}).outerHTML;
 document.querySelectorAll('[data-icon]').forEach(x=>x.outerHTML=icon(x.dataset.icon,19));
 const escape=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-import {lineTitle as visibleTitle,firstLine,hasContent,matchesView,MAX_IMAGE,storageMessage,backupData} from './simple.mjs';
+import {lineTitle as visibleTitle,firstLine,hasContent,matchesView,MAX_IMAGE,storageMessage,backupData,sizeLabel} from './simple.mjs';
 const scenery=LAKE;
 const protectedDomain=location.hostname==='blog.kelvinw.app';
 let account='',spaceId='local',channel,locked=false;
@@ -30,13 +32,15 @@ async function nameFor(email){
  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
 function lockPage(){
- locked=true;modal.close();hide();app.hidden=true;editor?.destroy();editor=null;
+ locked=true;stopDrive();modal.close();hide();app.hidden=true;editor?.destroy();editor=null;
  $('#start').hidden=false;
  $('#start').innerHTML='<h2>Sign in to Pocket Notes</h2><p>Please verify your email to reopen your notebook.</p><a class="filled" style="display:inline-flex;align-items:center" href="./">Sign in</a>';
 }
 async function checkAccount(){
  if(!protectedDomain||locked||!account)return;
- try{if(await session()!==account)lockPage()}catch{lockPage()}
+ try{if(await session()===account)return true}
+ catch{}
+ lockPage();return false
 }
 const pref=(key,fallback='')=>{try{return localStorage.getItem('pocket-web:'+spaceId+':'+key)??fallback}catch{return fallback}};
 const savePref=(key,v)=>{try{localStorage.setItem('pocket-web:'+spaceId+':'+key,v)}catch{}};
@@ -44,7 +48,7 @@ const app=$('#app'),title=$('#title'),query=$('#query'),popup=$('#popup'),modal=
 let db,rows=[],scope='all',chosen='',editor,sort=pref('sort','updated'),messageTimer,writing=false,queued=new Map(),seq=0,broken=false;
 
 let draft=null;
-const current=()=>draft?.id===chosen?draft:rows.find(n=>n.id===chosen);
+const current=()=>draft?.id===chosen?draft:rows.find(n=>n.id===chosen&&n.kind==='note');
 const folders=()=>rows.filter(n=>n.kind==='folder').sort((a,b)=>a.title.localeCompare(b.title));
 const notes=()=>rows.filter(n=>n.kind==='note');
 const findFolder=f=>folders().find(d=>d.id===f);
@@ -63,10 +67,12 @@ function notify(text){
 }
 function status(){
  const target=$('#status');
- target.innerHTML=broken?icon('TriangleAlert')+'<span>Retry save</span>' :queued.size||writing?icon('HardDrive')+'<span>Saving…</span>' :draft?icon('HardDrive',16)+'<span>This browser</span>':icon('Check',16)+'<span>Saved locally</span>';
- target.classList.toggle('error',broken);
- target.setAttribute('aria-label',target.textContent+'. Storage and backup');
- target.title=broken?'Storage error. Retry save or export a backup.':'Saved in this browser. Click for backup options.';
+ const label=broken?'Retry save':queued.size||writing?'Saving…':drive||driveError||pref('provider')?driveLabel():draft?'This browser':'Saved locally';
+ const symbol=broken?'TriangleAlert':driveError?'CloudOff':writing||queued.size?'HardDrive':syncing?'RefreshCw':drive&&!dirty?(drive.kind==='web'?'Cloud':'Folder'):draft?'HardDrive':'Check';
+ target.innerHTML=icon(symbol,16)+'<span>'+escape(label)+'</span>';
+ target.classList.toggle('error',broken||!!driveError);
+ target.setAttribute('aria-label',label+'. Storage and backup');
+ target.title=broken?'Storage error. Retry save or export a backup.':driveError||label+'. Click for storage and backup options.';
 }
 function queue(row){
  queued.set(row.id,{...row});seq++;status();
@@ -97,18 +103,25 @@ async function flush(){
     if(batch.includes(pending))queued.delete(r.id);
     else if(pending&&r.saved)pending.rev=r.saved.rev;
    }
-   channel?.postMessage('changed');
+   channel?.postMessage('changed');requestSync();
   }
  }catch(err){
    broken=true;notify(err.name==='QuotaExceededError'?'Storage is full. Download a backup before closing this page.':'Cannot save. Export a backup before closing this page.');
- }finally{writing=false;status()}
+ }finally{writing=false;status();if(pullPending&&!queued.size)void syncTabs()}
 }
 async function syncTabs(){
- if(locked||writing||queued.size||!db)return;
+ if(locked||!db)return;
+ if(writing||queued.size){pullPending=true;return}
+ pullPending=false;
  const at=seq,latest=await readAll(db);
- if(at!==seq||queued.size)return;
+ if(locked)return;
+ if(at!==seq||queued.size){pullPending=true;if(!writing&&!queued.size)void syncTabs();return}
  const old=current();rows=latest;
- draw(old?.rev!==current()?.rev||!current());
+ if(!scope.startsWith('#')&&!Object.hasOwn(labels,scope)&&!findFolder(scope))scope='all';
+ if(draft&&scope==='all'&&!hasContent(draft)&&filtered().length&&!app.classList.contains('in-note'))releaseDraft();
+ const reload=old?.rev!==current()?.rev||!current();
+ if(reload)hide();
+ draw(reload);
 }
 
 window.addEventListener('beforeunload',event=>{if(writing||queued.size){event.preventDefault();event.returnValue=''}});
@@ -185,10 +198,10 @@ function makeDraft(){
  chosen=n.id;draft=n;
 }
 function mutate(changes,stamp=false){
- const n=current();if(!n)return;
+ const n=current();if(!n||locked)return;
  Object.assign(n,changes);
  if(n===draft){
-   if(stamp&&!hasContent(n))return;
+   if(!hasContent(n)){drawMeta(n);return}
    rows.push(n);draft=null;savePref('last',n.id);
  }
  if(scope==='examples'){
@@ -210,7 +223,7 @@ function draw(reload=false){
  for(const el of [$('#scroll'),$('.bar'),$('#tools'),$('#trashBanner')])el.hidden=!n;
  if(!app.classList.contains('focused')||!n){$('#expand').innerHTML=icon('Maximize2');$('#expand').title='Focus mode';$('#expand').setAttribute('aria-label','Focus mode')}
  if(!n){
-   editor?.destroy();editor=null;
+   editor?.destroy();editor=null;$('#body').replaceChildren();title.value='';
    app.classList.remove('in-note','focused');
    $('#empty').innerHTML=icon('NotebookPen',32)+`<h2>${query.value?'No matching notes':scope==='trash'?'Trash is empty':scope==='archive'?'Archive is empty':'No notes here yet'}</h2>`+btn(query.value?'clear':'new',query.value?'Clear search':'New note','class="filled"');
    return;
@@ -247,11 +260,14 @@ async function imageIn(f){
  reader.onload=()=>{if(editor===target&&target.isEditable)target.chain().focus().setImage({src:reader.result,alt:f.name}).run()};
  reader.onerror=()=>notify('Could not read the image.');reader.readAsDataURL(f);
 }
+const extensions=()=>[StarterKit.configure({heading:{levels:[1,2,3]},link:{openOnClick:false,defaultProtocol:'https'}}),TaskList,TaskItem.configure({nested:true}),Highlight,Placeholder.configure({placeholder:'Start writing…'}),pic];
+const schema=getSchema(extensions());
+const checkDocument=body=>schema.nodeFromJSON(body).check();
 function openEditor(n){
  editor?.destroy();$('#body').replaceChildren();
  editor=new Editor({
   element:$('#body'),editable:!n.trash,
-  extensions:[StarterKit.configure({heading:{levels:[1,2,3]},link:{openOnClick:false,defaultProtocol:'https'}}),TaskList,TaskItem.configure({nested:true}),Highlight,Placeholder.configure({placeholder:'Start writing…'}),pic],
+  extensions:extensions(),
   content:n.body,
   editorProps:{
     attributes:{'aria-label':'Note body',role:'textbox','aria-multiline':'true',spellcheck:'true'},
@@ -259,7 +275,7 @@ function openEditor(n){
     handleDrop(_,ev,_s,moved){const img=ev.dataTransfer?.files[0];if(!moved&&img){imageIn(img);return true}return false},
     handleClick(_,pos,ev){const a=ev.target.closest('a');if(a&&(ev.ctrlKey||ev.metaKey)&&/^(https?:|mailto:)/.test(a.href)){window.open(a.href,'_blank','noopener,noreferrer');return true}return false}
   },
-  onUpdate({editor:e}){if(e!==editor||n!==current()||n.trash)return;mutate({body:e.getJSON()},true);},
+  onUpdate({editor:e}){if(e!==editor||n.id!==chosen||!current()||current().trash||locked)return;mutate({body:e.getJSON()},true);},
   onTransaction({editor:e}){if(e===editor)reflect()}
  });
  reflect();
@@ -358,15 +374,190 @@ function options(){
  ${account?btn('logout',icon('ChevronRight')+'Sign out'):''}
  </div><p>Press / to search. Press Alt + N for a new note.</p>`);
 }
+let drive=null,driveCache=new Map(),driveError='',driveState='',syncing=false,dirty=false;
+let syncTimer,connectId=0,pullPending=false,driveEmail='',quotaText='',lastSaved='';
+const clientId=()=>WEB_CLIENT||pref('clientId');
+const desktopAvailable=()=>typeof window.showDirectoryPicker==='function';
+const driveLabel=()=>driveError?'Sync paused':syncing?'Syncing…':dirty?'Saved locally':drive?.kind==='web'?'Drive synced':drive?'Folder saved':pref('provider')?'Reconnect Drive':'This browser';
+function repaint(){
+ status();
+ const label=$('#cloud-label');
+ if(label)label.textContent=drive?driveLabel():pref('provider')?'Reconnect Drive':'Google Drive';
+ const details=$('#drive-details');
+ if(details)details.textContent=driveError||driveState||(drive?
+   (drive.kind==='web'?'Connected to '+driveEmail+'. '+quotaText:'Drive for desktop handles upload from the selected folder.')+
+    (lastSaved?' Last checked at '+lastSaved+'.':''):'Save on this device and sync with your other devices.');
+ const currentStatus=$('#drive-state');
+ if(currentStatus)currentStatus.textContent=driveLabel();
+ const syncButton=$('dialog [data-act="syncnow"]');if(syncButton)syncButton.disabled=syncing;
+}
+function stopDrive(){
+ clearTimeout(syncTimer);connectId++;drive?.close();drive=null;driveEmail='';quotaText='';driveCache=new Map();dirty=false;syncing=false;driveState='';driveError='';lastSaved='';
+}
+async function disconnect(){
+ stopDrive();savePref('provider','');channel?.postMessage('disconnect');
+ await driveFolder(db,null);repaint();backup();
+}
+function requestSync(delay=1700){
+ if(!drive||locked)return;
+ dirty=true;repaint();clearTimeout(syncTimer);
+ syncTimer=setTimeout(()=>void synchronize(),delay);
+}
+async function synchronize(manual=false){
+ if(!drive||locked||syncing)return;
+ if(writing||queued.size){if(!broken)requestSync(700);return}
+ const io=drive,runId=connectId,localCache=driveCache;
+ const guard=()=>{if(locked||drive!==io||connectId!==runId)throw new DOMException('Stopped','AbortError')};
+ async function run(){
+  guard();
+  if(protectedDomain&&(!navigator.onLine||!await checkAccount()))throw Error('Waiting for a connection to verify your login.');
+  guard();
+  return exchange({merge:async incoming=>{
+   guard();
+   const merge=await mergeDisk(db,incoming);guard();
+   if(merge.changes){
+    channel?.postMessage('merged');
+    await syncTabs();
+    if(merge.conflicts)notify('Both edits were saved. Look for a recovered copy.');
+   }
+   return merge;
+  }},io,localCache,checkDocument,guard);
+ }
+ driveState='Checking for changes…';driveError='';syncing=true;dirty=false;repaint();
+ try{
+  if(navigator.locks)await navigator.locks.request('pocket-drive-'+spaceId,run);
+  else await run();
+  guard();lastSaved=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  if(manual&&!dirty&&!modal.open)notify(io.kind==='web'?'Google Drive synced.':'Saved to the selected folder.');
+ }catch(err){
+  if(io!==drive||locked)return;
+  if(err instanceof Reconnect||err.name==='NotAllowedError'||err.name==='NotFoundError'){
+   stopDrive();driveError='Reconnect Google Drive to continue. Changes are saved locally.';
+   if($('#drive-state'))backup();
+  }else{
+   driveError=err.name==='Error'?err.message:'Could not sync. Your notes are saved in this browser. Check the connection and retry.';
+  }
+  if(manual&&!modal.open)notify(driveError);
+ }finally{
+  if(io===drive){syncing=false;driveState='';if(dirty)requestSync(1200)}
+  if(!locked)repaint();
+ }
+}
+async function activate(io){
+ drive=io;dirty=true;driveCache=new Map();savePref('provider',io.kind);driveError='';driveState='';
+ if($('#drive-state'))backup();
+ repaint();await synchronize(true);
+}
+async function folderConnect(){
+ const id=++connectId;
+ try{
+  const handle=await window.showDirectoryPicker({id:'pocket-notes',mode:'readwrite'});
+  if(id!==connectId||locked)return;
+  if(handle.name!=='Pocket Notes')throw Error('Select the dedicated Pocket Notes folder inside your Google Drive.');
+  if(await handle.requestPermission({mode:'readwrite'})!=='granted')throw new Reconnect('Folder permission is required for sync.');
+  if(id!==connectId||locked)return;
+  await verifyFolder(handle);
+  await driveFolder(db,handle);
+  if(id!==connectId||locked)return;
+  modal.close();await activate(desktopDrive(handle));
+ }catch(e){if(!locked&&id===connectId&&e.name!=='AbortError'){driveError=e.name==='Error'?e.message:'Select the original Pocket Notes folder in My Drive. It contains PocketNotes.json.';backup()}}
+}
+async function verifyDrive(){
+ const id=++connectId;
+ try{
+  const auth=authorize(clientId());
+  modal.close();driveState='Waiting for Google…';repaint();
+  const io=await auth;
+  if(locked||id!==connectId){io.close();return}
+  const {email,quota}=await io.identity();
+  if(locked||id!==connectId){io.close();return}
+  if(await nameFor(email)!=='66c4d310f3b1490734281d859b69aa82f35255887adfd26cc56a5465c4c11d03'){
+   io.close();throw Error('Choose the Google account that owns this notebook.');
+  }
+  if(locked||id!==connectId){io.close();return}
+  driveEmail=email;quotaText=quota?.limit?sizeLabel(+quota.usage)+' of '+sizeLabel(+quota.limit)+' used across Google.':'';
+  await activate(io);
+ }catch(e){
+  if(locked||id!==connectId)return;
+  driveState='';driveError=e instanceof Reconnect||e.name==='Error'?e.message:'Google could not connect. Your local notebook is unchanged.';backup();
+ }
+}
+function connectBox(){
+ const web=protectedDomain&&isClient(clientId());
+ const folder=desktopAvailable();
+ box('Connect Google Drive',`<p>Merge this browser’s notes, photos, archive and trash with the same notebook on your other devices. Your local copy stays here.</p>
+ ${web?'<p>Choose your personal Google account. Only Pocket Notes app data will be accessible. Reconnect after reloading or when Google access expires.</p>'+btn('google',icon('Cloud')+'Continue with Google','class="filled drive-start" disabled'):''}
+ ${folder&&(!web||!WEB_CLIENT)?'<p>In Google Drive for desktop, choose the private <b>Pocket Notes</b> folder. The browser will read and write notebook files there. Keep the folder private.</p>'+btn('folderdrive',icon('Folder')+'Choose Drive folder','class="filled drive-start"'):''}
+ ${!web&&!folder?'<p>Use your file picker to open a sync file from Drive. Save your changes back to your private Pocket Notes folder. This transfer is manual.</p>'+btn('import',icon('Upload')+'Open Drive file'):''}
+ ${!WEB_CLIENT&&protectedDomain?'<details><summary>Web sync setup</summary><p>Connect directly after configuring Google Cloud for this website.</p>'+btn('client',icon('Settings')+'Web client settings')+'</details>':''}
+ ${!web?'<div class="options manual">'+btn('portable',icon('Download')+'Save a sync file')+(folder?btn('import',icon('Upload')+'Open a sync file'):'')+'</div>':''}
+ <p id="connect-message" role="status"></p>`);
+ if(web){
+  const google=$('dialog [data-act="google"]'),message=$('#connect-message');
+  message.textContent='Loading Google sign-in…';
+  loadIdentity().then(()=>{google.disabled=false;message.textContent=''}).catch(e=>{message.textContent=e.message});
+ }
+}
+async function manualMerge(items){
+ if(locked||writing||queued.size){notify('Wait for your local save to finish and try again.');return}
+ try{
+  const result=await mergeDisk(db,items);
+  if(locked)return;
+  if(result.changes){await syncTabs();channel?.postMessage('changed');requestSync();go('all')}
+  notify(result.conflicts?'Merged with recovered copies.':result.changes?'Changes merged.':'Already up to date.');
+ }catch{notify('Unable to merge. Your local notebook is safe.')}
+}
+async function portableSync(){
+ if(locked||writing||queued.size){modal.close();notify('Wait for your local save to finish and try again.');return}
+ try{
+  const {data,changes}=await mergeDisk(db);
+  if(locked)return;
+  if(changes){await syncTabs();channel?.postMessage('merged')}
+  const name=filename(data.device),json=JSON.stringify(data);
+  const files=[new File([json],name,{type:'application/json'})];
+  if(navigator.canShare?.({files})){
+   try{await navigator.share({files,title:'Pocket Notes'})}
+   catch(e){if(e.name!=='AbortError')saveFile(name,json)}
+  }else saveFile(name,json);
+  modal.close();
+ }catch{modal.close();notify('Unable to export. Please try Download backup.')}
+}
+function clientSetup(){
+ box('Google web sync',`<p>Use a Google Cloud web client with the Drive API enabled and this authorized JavaScript origin.</p><p><b>https://blog.kelvinw.app</b></p>
+ <input aria-label="Public web client ID" type="text" name="client" placeholder="Web client ID" autocomplete="off" value="${escape(clientId())}">
+ <p>Use only the public client ID ending in .apps.googleusercontent.com. Leave the field blank to reset it. Never enter a secret or password.</p>`,'Save',data=>{
+  const id=data.get('client').trim();
+  if(id&&!isClient(id)){
+   const input=$('dialog input');input.setCustomValidity('Enter a Google web client ID.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return false;
+  }
+  savePref('clientId',id);connectBox();return false;
+ });
+}
+async function resumeDrive(){
+ const id=connectId;
+ if(pref('provider')==='folder'&&desktopAvailable()){
+  try{
+   const handle=await driveFolder(db);
+   if(handle&&await handle.queryPermission({mode:'readwrite'})==='granted'&&!locked&&id===connectId)await activate(desktopDrive(handle));
+  }catch{driveError='Select your private folder to resume sync.'}
+ }
+ repaint();
+}
+function showStorage(){
+ if(broken)void flush();
+ backup();
+}
 async function backup(){
- box('Storage & backup',`<p>Notes and photos stay in this browser. Download a backup before clearing site data or switching devices.</p>
+ box('Storage & backup',`<div class="drive-card"><strong>${icon('Cloud')} Google Drive</strong><span id="drive-state"></span><p id="drive-details" aria-live="polite"></p>
+ ${drive?btn('syncnow',icon('RefreshCw',16)+'Sync now','class="filled"')+btn('disconnect','Disconnect','class="disconnect"'):btn('connect',icon('Cloud',17)+(pref('provider')?'Reconnect Drive':'Connect Google Drive'),'class="filled"')}</div>
  <div class="usage"><strong id="estimate" aria-live="polite">Checking browser storage…</strong>
  <progress id="meter" hidden aria-label="Estimated browser storage used"></progress>
- <span>Shared by this site’s notebooks. Up to 10 MB per image.</span></div>
+ <span>Browser storage for this site. Up to 10 MB per image.</span></div>
  <div class="options">
  ${btn('export',icon('Download')+'Download backup')}
  ${btn('import',icon('Upload')+'Import backup')}
- </div><p>Keep the JSON file private. Importing adds copies without replacing your notes.</p>`);
+ </div><p>Keep backups private. Import adds copies. Back up before clearing browser data.</p>`);
+ repaint();
  const label=$('#estimate'),bar=$('#meter');
  try{
   const result=await navigator.storage?.estimate?.();
@@ -378,8 +569,15 @@ async function backup(){
 $('#source').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
  try{
-   const incoming=imported(JSON.parse(await file.text()));
-   for(const n of incoming.filter(x=>x.kind==='note'))if(editor)editor.schema.nodeFromJSON(n.body).check();
+   const raw=JSON.parse(await file.text());
+   if(locked)return;
+   if(raw?.format===FORMAT){
+    const data=validateSnapshot(raw,checkDocument);
+    box('Merge sync file?',`<p>Merge changes from <b>${escape(file.name)}</b> into this notebook? This includes changes to Trash and deletions. Conflicting edits are kept as copies.</p>`,'Merge',()=>void manualMerge(data.items));
+    return;
+   }
+   const incoming=imported(raw,rows);
+   for(const n of incoming.filter(x=>x.kind==='note'))checkDocument(n.body);
    const num=incoming.filter(n=>n.kind==='note').length;
    box('Import backup?',`<p>Add ${num} notes from <b>${escape(file.name)}</b> as new copies?</p>`,'Import',()=>{
     rows.push(...incoming);incoming.forEach(queue);go('all');const first=incoming.find(n=>n.kind==='note'&&active(n));if(first)select(first.id);
@@ -401,7 +599,7 @@ const commands={
  folder(){folderBox()},editfolder:folderBox,
  removefolder(id){box('Remove folder?','<p>All notes in this folder will stay available without a folder.</p>','Remove',()=>{
    for(const n of notes().filter(n=>n.folder===id)){n.folder='';queue(n)}
-   const f=findFolder(id);queue({...f,remove:true});rows=rows.filter(x=>x.id!==id);go('all')
+   const f=findFolder(id);if(!f)return;queue({...f,remove:true});rows=rows.filter(x=>x.id!==id);go('all')
  },true)},
  sort(_,el){pop(el,[['updated','Last edited'],['created','Date created'],['title','Title A–Z']].map(([k,t])=>item(k,t,'',sort===k,()=>{sort=k;savePref('sort',k);drawList()})))},
  move(_,el){const n=current();if(!n||n.trash)return;pop(el,[{id:'',title:'Unfiled'},...folders()].map(f=>item(f.id,f.title,'Folder',n.folder===f.id,()=>{
@@ -431,23 +629,25 @@ const commands={
   const download=item('txt','Export text','Download',false,()=>saveFile((visibleTitle(n).replace(/[^\p{L}\d -]/gu,'').slice(0,80)||'Note')+'.txt',(n.title.trim()?n.title+'\n\n':'')+editor.getText(),'text/plain;charset=utf-8'));
   pop(el,n.trash?[
     item('restore','Restore note','RotateCcw',false,()=>toggleTrash(n)),download,
-    item('remove','Delete forever','Trash2',false,()=>box('Delete forever?',`<p>“${escape(visibleTitle(n))}” will be permanently deleted from this device.</p>`,'Delete',()=>{
+    item('remove','Delete forever','Trash2',false,()=>box('Delete forever?',`<p>“${escape(visibleTitle(n))}” will be removed from this notebook and its synced devices. Earlier backups may retain a copy.</p>`,'Delete',()=>{
       queue({...n,remove:true});rows=rows.filter(x=>x.id!==n.id);leave()
     },true),true)
   ]:[
    item('folder','Move to folder','FolderInput',false,()=>commands.move('',el)),
    item('tags',n.tags.length?'Edit tags':'Add tags','Tags',false,()=>commands.tags()),
-   !n.archive&&item('pin',n.pin?'Unpin note':'Pin note',n.pin?'PinOff':'Pin',false,()=>mutate({pin:!n.pin})),
-   item('copy','Duplicate note','Copy',false,()=>{
-     const d={...n,id:uid(),title:visibleTitle(n)+' (copy)',rev:0,example:false,created:Date.now(),updated:Date.now()};
+   !draft&&!n.archive&&item('pin',n.pin?'Unpin note':'Pin note',n.pin?'PinOff':'Pin',false,()=>mutate({pin:!n.pin})),
+   !draft&&item('copy','Duplicate note','Copy',false,()=>{
+     const d={...n,id:uid(),title:visibleTitle(n).slice(0,690)+' (copy)',rev:0,example:false,created:Date.now(),updated:Date.now()};
      rows.push(d);queue(d);query.value='';if(scope==='examples')scope='all';select(d.id);
-   }),download,
-   item('archive',n.archive?'Unarchive':'Archive',n.archive?'ArchiveRestore':'Archive',false,()=>{mutate({archive:!n.archive});leave()}),
+   }),!draft&&download,
+   !draft&&item('archive',n.archive?'Unarchive':'Archive',n.archive?'ArchiveRestore':'Archive',false,()=>{mutate({archive:!n.archive});leave()}),
    !draft&&item('trash','Move to Trash','Trash2',false,()=>toggleTrash(n),true)
   ]);
  },
  option:id=>handler(id),settings:options,
- backup(){if(broken){void flush()}backup()},
+ backup:showStorage,connect:connectBox,portable:portableSync,client:clientSetup,google:verifyDrive,folderdrive:folderConnect,
+ syncnow(){void synchronize(true)},disconnect,
+ 
  export(){if(!notes().some(n=>!n.example)){modal.close();notify('Write a note first to download a backup.');return}saveFile('pocket-notes-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(backupData(rows)));modal.close()},
  import(){modal.close();$('#source').click()},
  theme(){const on=document.documentElement.classList.toggle('night');savePref('theme',on?'dark':'light');options()}
@@ -456,6 +656,7 @@ document.addEventListener('click',ev=>{
  const el=ev.target.closest('button[data-act]');
  if(ev.target===modal)modal.close();
  if(!el||el.disabled){if(!ev.target.closest('#nav'))hide();return}
+ if(locked||!db)return;
  const {act,id}=el.dataset;
  if(act==='menu'&&!$('#nav').hidden){closeNav();return}
  hide();
@@ -486,16 +687,24 @@ async function start(){
   try{account=await session()}catch{lockPage();return}
   spaceId=await nameFor(account);sort=pref('sort','updated');
   channel=typeof BroadcastChannel==='function'?new BroadcastChannel('pocket-notes-web-v1:'+spaceId):null;
-  if(channel)channel.onmessage=e=>e.data==='lock'?lockPage():syncTabs();
+  if(channel)channel.onmessage=e=>{
+   if(e.data==='lock')return lockPage();
+   if(e.data==='disconnect'){stopDrive();if($('#drive-state'))backup();else repaint();return}
+   if(e.data==='changed')requestSync();
+   void syncTabs();
+  };
   if(protectedDomain){
     window.addEventListener('pageshow',e=>{if(e.persisted)checkAccount()});
-    document.addEventListener('visibilitychange',async()=>{if(document.hidden){app.style.visibility='hidden';hide();modal.close()}else{await checkAccount();app.style.visibility=''}});
+    document.addEventListener('visibilitychange',async()=>{if(document.hidden){app.style.visibility='hidden';modal.style.visibility='hidden';hide()}else{await checkAccount();app.style.visibility='';modal.style.visibility='';if(drive)void synchronize()}});
     setInterval(()=>{if(!document.hidden)checkAccount()},240000);
   }
   db=await openDisk('pocket-notes-web-1:'+spaceId);rows=await readAll(db);chosen=pref('last');
   if(pref('theme')==='dark')document.documentElement.classList.add('night');
   app.hidden=false;draw(true);$('#start').hidden=true;
   if(draft&&matchMedia('(min-width:761px)').matches)editor?.commands.focus('start');
+  void resumeDrive();
+  window.addEventListener('online',()=>void synchronize());
+  setInterval(()=>{if(!document.hidden&&!dirty&&!locked&&drive)void synchronize()},45000);
  }catch(error){
   app.hidden=true;$('#start').hidden=false;
   $('#start').innerHTML='<h2>Cannot open the notebook</h2><p>Allow browser storage for this page and try again. Your browser may have restricted storage in a private window.</p><button class="filled">Try again</button>';

@@ -33,7 +33,7 @@ export function firstLine(row){
  return text.slice(0,160);
 }
 export function backupData(rows){
- return {format:'pocket-notes-1',items:rows.filter(n=>!n.example)};
+ return {format:'pocket-notes-1',items:rows.filter(n=>!n.example&&['note','folder'].includes(n.kind)).map(({author,clock,rev,...rest})=>rest)};
 }
 export function matchesView(n,scope){
  if(scope==='trash')return n.trash;

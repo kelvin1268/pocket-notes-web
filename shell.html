@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#165f57">
 <meta name="robots" content="noindex,nofollow">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="application-name" content="Pocket Notes">
 <meta name="description" content="A simple two-pane notebook. Search, write and back up your notes on this device.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; font-src data:; img-src data: blob:; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pocket Notes</title>
 <link rel="icon" href="ICON_DATA">
 <style>STYLE_DATA</style>
@@ -29,7 +29,7 @@
   <nav id="nav" aria-label="Browse notes" hidden></nav>
   <nav id="list" aria-label="Notes"></nav>
   <footer>
-    <button class="footrow" data-act="backup"><i data-icon="HardDrive"></i><span>Storage &amp; backup</span><i data-icon="ChevronRight"></i></button>
+    <button class="footrow" data-act="backup" aria-label="Storage &amp; backup"><i data-icon="Cloud"></i><span>Storage &amp; backup<small id="cloud-label">Google Drive</small></span><i data-icon="ChevronRight"></i></button>
   </footer>
 </aside>
 <section id="writer">
