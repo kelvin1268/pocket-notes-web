@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#165f57">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
+<meta name="application-name" content="Pocket Notes">
+<meta name="description" content="A simple two-pane notebook. Search, write and back up your notes on this device.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pocket Notes</title>
 <link rel="icon" href="ICON_DATA">
@@ -14,39 +16,37 @@
 <body>
 <div id="start" class="empty"><img src="ICON_DATA" alt="" width="42" height="42"><p>Opening your notebook…</p><noscript>Enable JavaScript to use Pocket Notes.</noscript></div>
 <main id="app" hidden>
-<button class="mask" title="Close navigation" data-act="menu" aria-label="Close navigation"></button>
-<aside id="rail">
-  <header class="brand"><img width="34" height="36" src="ICON_DATA" alt="">Pocket Notes</header>
+<aside id="shelf">
+  <header class="brand"><img width="33" height="35" src="ICON_DATA" alt="">Pocket Notes
+    <button data-act="settings" title="Settings" aria-label="Settings"><i data-icon="Settings"></i></button>
+  </header>
   <button class="create filled" data-act="new"><i data-icon="Plus"></i>New note</button>
-  <div id="nav"></div>
+  <label class="search"><i data-icon="Search"></i><input id="query" type="search" autocomplete="off" placeholder="Search notes" aria-label="Search notes"><kbd>/</kbd></label>
+  <div class="listHead">
+    <button id="browse" data-act="menu" title="Browse folders, favorites and trash" aria-expanded="false" aria-controls="nav"><span id="scope">All notes</span><i data-icon="ChevronDown"></i></button>
+    <button data-act="sort" aria-label="Sort notes" title="Sort notes"><i data-icon="ArrowDownWideNarrow"></i></button>
+  </div>
+  <nav id="nav" aria-label="Browse notes" hidden></nav>
+  <nav id="list" aria-label="Notes"></nav>
   <footer>
-    <button class="footrow" data-act="backup"><i data-icon="HardDrive"></i><span>On this device<small>Back up or import</small></span><i data-icon="ChevronRight"></i></button>
-    <button class="footrow" data-act="settings"><i data-icon="Settings"></i>Settings</button>
+    <button class="footrow" data-act="backup"><i data-icon="HardDrive"></i><span>Storage &amp; backup</span><i data-icon="ChevronRight"></i></button>
   </footer>
 </aside>
-<section id="shelf">
-  <header class="listHead"><button data-act="menu" aria-label="Open navigation" class="mobile"><i data-icon="Menu"></i></button><h1 id="scope">All notes</h1><button data-act="sort" aria-label="Sort notes" title="Sort notes"><i data-icon="ArrowDownWideNarrow"></i></button><button class="mobile plus" data-act="new" title="New note" aria-label="New note"><i data-icon="SquarePen"></i></button></header>
-  <label class="search"><i data-icon="Search"></i><input id="query" type="search" autocomplete="off" placeholder="Search notes" aria-label="Search notes"><kbd>/</kbd></label>
-  <nav id="list" aria-label="Notes"></nav>
-</section>
 <section id="writer">
   <header class="bar">
     <button class="back" data-act="back" aria-label="Back to notes"><i data-icon="ChevronLeft"></i></button>
-    <button class="crumb" id="crumb" data-act="move" title="Move to folder"></button>
+    <div id="tools" role="toolbar" aria-label="Formatting"></div>
     <span class="space"></span>
-    <button id="status" title="Saved in this browser" data-act="backup"></button>
-    <span class="line"></span>
+    <button id="status" title="Saved in this browser" data-act="backup" aria-label="Storage and backup"></button>
     <button data-act="star" id="star"></button>
     <button data-act="expand" id="expand" title="Focus mode" aria-label="Focus mode"><i data-icon="Maximize2"></i></button>
     <button data-act="more" id="more" aria-label="Note actions" title="Note actions"><i data-icon="Ellipsis"></i></button>
   </header>
-  <div id="tools" role="toolbar" aria-label="Formatting"></div>
   <div id="trashBanner" hidden>This note is in Trash. <button data-act="restore">Restore</button></div>
   <div id="scroll"><article>
-    <textarea id="title" rows="1" maxlength="700" aria-label="Note title" autocomplete="off" placeholder="Untitled" dir="auto"></textarea>
-    <div id="meta"></div>
+    <textarea id="title" rows="1" maxlength="700" aria-label="Note title" autocomplete="off" placeholder="Add a title" dir="auto"></textarea>
+    <div id="meta" hidden></div>
     <div id="body"></div>
-    <div id="words"></div>
   </article></div>
   <div id="empty" class="empty" hidden></div>
 </section>

@@ -29,3 +29,41 @@ test('external image URLs in imported files are removed',()=>{
  const n=note('','Example',content({type:'image',attrs:{src:'https://example.test/track'}}));
  assert.equal(imported({format:1,items:[n]})[0].body.content[0].type,'paragraph');
 });
+
+import {lineTitle,firstLine,hasContent,matchesView,MAX_IMAGE,MiB,storageMessage,backupData} from './simple.mjs';
+test('the first line supplies an optional title without changing the note',()=>{
+ const d=note();
+ assert.equal(hasContent(d),false);
+ d.body=content(para('   '),para('行山路線'),para('Pack lunch'));
+ assert.ok(hasContent(d));
+ assert.equal(lineTitle(d),'行山路線');assert.equal(firstLine(d),'Pack lunch');
+ assert.equal(d.title,'');
+ d.title='Weekend';assert.equal(lineTitle(d),'Weekend');assert.equal(firstLine(d),'行山路線 Pack lunch');
+ d.title='';d.body=content({type:'paragraph',content:[{type:'text',text:'Tea'},{type:'hardBreak'},{type:'text',text:'Bread'}]});
+ assert.equal(lineTitle(d),'Tea');assert.equal(firstLine(d),'Bread');
+ d.body=content({type:'image',attrs:{src:'lake.webp'}});assert.ok(hasContent(d));assert.equal(lineTitle(d),'Photo note');
+});
+test('empty titles, whitespace and empty formatting are not meaningful drafts',()=>{
+ assert.equal(hasContent(note('','  ',content(para(' ')))),false);
+ assert.equal(hasContent(note('','',content({type:'heading',content:[]}))),false);
+ assert.equal(hasContent(note('','An idea')),true);
+});
+test('examples stay accessible separately and edited notes remain in backups',()=>{
+ const rows=sample(),example=rows.find(n=>n.kind==='note');
+ assert.ok(matchesView(example,'examples'));
+ for(const scope of ['all','star',example.folder,'#'+example.tags[0]])assert.equal(matchesView(example,scope),false);
+ const edited={...example,example:false,title:'Edited example'};
+ const archived={...note('','Archive me'),archive:true},trash={...note('','Trashed'),trash:true};
+ assert.ok(matchesView(edited,'all')&&matchesView(edited,'star')&&matchesView(edited,edited.folder));
+ assert.ok(matchesView(archived,'archive')&&!matchesView(archived,'all'));
+ assert.ok(matchesView(trash,'trash')&&!matchesView(trash,'all'));
+ const saved=imported(backupData([...rows.filter(r=>r!==example),edited,archived,trash]));
+ assert.deepEqual(saved.filter(i=>i.kind==='note').map(i=>i.title),['Edited example','Archive me','Trashed']);
+ assert.equal(saved.find(i=>i.id===saved.find(j=>j.title==='Edited example').folder).title,'Travel');
+});
+test('quota estimates are labeled and degrade gracefully when unavailable',()=>{
+ assert.equal(MAX_IMAGE,10485760);
+ assert.match(storageMessage({usage:MiB,quota:1024*MiB}),/1 MB used of an estimated 1 GB/);
+ assert.match(storageMessage({usage:98,quota:100}),/running low/);
+ for(const val of [undefined,{}, {usage:2,quota:0}])assert.match(storageMessage(val),/not provided/);
+});
